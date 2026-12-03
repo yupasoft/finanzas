@@ -313,6 +313,7 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; 
 
 /* ---------- Sesión y red ---------- */
 try { ses = JSON.parse(localStorage.getItem('yv_sesion') || 'null'); } catch (e) { ses = null; }
+window.addEventListener('storage', e => { if (e.key === 'yv_sesion') { try { ses = JSON.parse(e.newValue || 'null'); } catch (x) { } } });      // otra herramienta abierta renovó o cerró la sesión
 function guardarSes(s) { ses = s; try { if (s) localStorage.setItem('yv_sesion', JSON.stringify(s)); else localStorage.removeItem('yv_sesion'); } catch (e) { } }
 function alPortal() { location.replace(PORTAL + '?volver=' + ID); }
 function mensajeDe(d, st) {
@@ -332,13 +333,20 @@ async function pedir(ruta, opc = {}) {
   if (!r.ok) { const er = new Error(mensajeDe(d, r.status)); er.status = r.status; throw er; }
   return d;
 }
-async function token() {
+async function renovar() {
   if (!ses) { const e = new Error('Sin sesión'); e.status = 401; throw e; }
+  try { const g = JSON.parse(localStorage.getItem('yv_sesion') || 'null'); if (g) ses = g; } catch (e) { }      // quizá otra herramienta ya la renovó
   if (ses.expires_at - Date.now() / 1000 > 90) return;
   try {
     const d = await pedir('/auth/v1/token?grant_type=refresh_token', { cuerpo: { refresh_token: ses.refresh_token }, ses: false });
     guardarSes({ access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() / 1000 + d.expires_in });
   } catch (e) { if (e.status >= 400 && e.status < 500) e.status = 401; throw e; }
+}
+// Varias herramientas pueden estar abiertas a la vez: solo una renueva la sesión
+async function token() {
+  if (!ses) { const e = new Error('Sin sesión'); e.status = 401; throw e; }
+  if (ses.expires_at - Date.now() / 1000 > 90) return;
+  return navigator.locks ? navigator.locks.request('yv_token', renovar) : renovar();
 }
 async function seguro(f) {      // si la sesión ya no sirve, vuelve al portal
   try { await token(); return await f(); }
